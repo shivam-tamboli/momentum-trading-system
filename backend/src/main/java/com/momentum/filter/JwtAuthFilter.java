@@ -5,6 +5,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -15,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -29,6 +32,8 @@ import java.util.Collections;
 // to reject requests for someone else's account).
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
 
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -101,7 +106,23 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 return null;
             }
             return body.email();
+        } catch (HttpStatusCodeException e) {
+            int status = e.getStatusCode().value();
+            if (status == 401 || status == 403) {
+                // Supabase answers a bad or expired user token with 403 "bad_jwt", which is normal
+                // and stays quiet. A 401/403 that mentions the API key means this backend's own
+                // SUPABASE_ANON_KEY is wrong or missing, which logs every user out.
+                if (e.getResponseBodyAsString().contains("API key")) {
+                    log.warn("Supabase rejected this backend's API key (HTTP {}); check SUPABASE_ANON_KEY",
+                            status);
+                }
+                return null;
+            }
+            log.warn("Supabase token check failed: HTTP {} from /auth/v1/user", status);
+            return null;
         } catch (RestClientException e) {
+            // Timeouts, DNS failures, refused connections: Supabase was never asked properly.
+            log.warn("Supabase token check failed: {}", e.getMessage());
             return null;
         }
     }

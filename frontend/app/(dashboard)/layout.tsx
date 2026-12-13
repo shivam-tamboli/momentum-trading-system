@@ -47,7 +47,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-4 text-center">
         <p className="text-sm text-muted-foreground">
-          Couldn&apos;t reach the server. It may still be waking up — this can take up to a minute.
+          Couldn&apos;t reach the server. It may still be waking up — this can take about 5 minutes.
         </p>
         <Button variant="outline" onClick={() => refetch()}>
           Try again

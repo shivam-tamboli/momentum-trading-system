@@ -64,6 +64,11 @@ public class DailyEngineSchedulerService {
     private volatile ZonedDateTime job1LastAttemptTime;
     private volatile ZonedDateTime job2LastAttemptTime;
 
+    // Spring starts @Scheduled tasks when the context refreshes, before ApplicationReadyEvent, so
+    // the first poll can otherwise run before loadStateOnStartup() has restored the dates above
+    // and re-send alerts that already went out today.
+    private volatile boolean stateLoaded = false;
+
     public DailyEngineSchedulerService(AlpacaAPI systemAlpacaAPI,
                                         DailyScoringService dailyScoringService,
                                         DailyTradingService dailyTradingService,
@@ -76,15 +81,20 @@ public class DailyEngineSchedulerService {
 
     @EventListener(ApplicationReadyEvent.class)
     public void loadStateOnStartup() {
-        schedulerStateRepository.findById(STATE_ID).ifPresentOrElse(state -> {
-            job1LastRunDate = state.getJob1LastRunDate();
-            job1LastSuccessDate = state.getJob1LastSuccessDate();
-            job1FailedAlertDate = state.getJob1FailedAlertDate();
-            job2MissedAlertDate = state.getJob2MissedAlertDate();
-            log.info("Scheduler: restored state from DB — job1LastRunDate={}, "
-                            + "job1LastSuccessDate={}, job1FailedAlertDate={}, job2MissedAlertDate={}",
-                    job1LastRunDate, job1LastSuccessDate, job1FailedAlertDate, job2MissedAlertDate);
-        }, () -> log.info("Scheduler: no prior state row found — starting fresh"));
+        try {
+            schedulerStateRepository.findById(STATE_ID).ifPresentOrElse(state -> {
+                job1LastRunDate = state.getJob1LastRunDate();
+                job1LastSuccessDate = state.getJob1LastSuccessDate();
+                job1FailedAlertDate = state.getJob1FailedAlertDate();
+                job2MissedAlertDate = state.getJob2MissedAlertDate();
+                log.info("Scheduler: restored state from DB — job1LastRunDate={}, "
+                                + "job1LastSuccessDate={}, job1FailedAlertDate={}, job2MissedAlertDate={}",
+                        job1LastRunDate, job1LastSuccessDate, job1FailedAlertDate, job2MissedAlertDate);
+            }, () -> log.info("Scheduler: no prior state row found — starting fresh"));
+        } finally {
+            // Even if the load fails, the scheduler must not stay blocked for good.
+            stateLoaded = true;
+        }
     }
 
     // Owns job1LastRunDate/job1LastSuccessDate/job1FailedAlertDate/job2MissedAlertDate only —
@@ -104,6 +114,11 @@ public class DailyEngineSchedulerService {
 
     @Scheduled(fixedRate = 60_000)
     public void pollClockAndDispatch() {
+        if (!stateLoaded) {
+            log.info("Scheduler: saved state not loaded yet, skipping this poll");
+            return;
+        }
+
         Clock clock;
         try {
             clock = systemAlpacaAPI.clock().get();

@@ -31,15 +31,17 @@ const UserContext = createContext<UserContextValue>({
   refetch: async () => {},
 });
 
-// Render's free tier sleeps after ~15 minutes idle and takes anywhere from 56 to 100+ seconds to
+// Render's free tier sleeps after ~15 minutes idle and can take several minutes to
 // wake (see ConnectingIndicator / keep-alive.yml). A single failed /me call used to be treated as
 // "not logged in" regardless of *why* it failed — meaning any real, already-logged-in user who
 // opened the app after a period of inactivity had a good chance of getting silently bounced to
 // /login by a cold backend, indistinguishable from an actual logout. These retries are sized to
-// ride out a normal cold start before ever concluding anything about the user's auth state.
-const MAX_ATTEMPTS = 5;
+// ride out a normal cold start before ever concluding anything about the user's auth state:
+// 10 attempts x 30s plus 9 x 4s between them is about 5.6 minutes, enough for the 2-5 minute
+// cold starts seen on Render.
+const MAX_ATTEMPTS = 10;
 const RETRY_DELAY_MS = 4000;
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 30000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
